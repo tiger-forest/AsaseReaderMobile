@@ -78,6 +78,7 @@ fun AsaseMobileApp(vm: MainViewModel = viewModel()) {
     val history by vm.recentHistory.collectAsState()
     val stats by vm.stats.collectAsState()
     val syncState by vm.syncState.collectAsState()
+    val localShelfState by vm.localShelfState.collectAsState()
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -162,12 +163,15 @@ fun AsaseMobileApp(vm: MainViewModel = viewModel()) {
                             filterState = filterState,
                             tagPool = tagPool,
                             authorPool = authorPool,
+                            shelfSource = settings.shelfSource,
+                            localShelfError = if (localShelfState.isError) localShelfState.statusMessage else null,
                             onQueryChange = vm::updateSearchQuery,
                             onToggleTag = vm::toggleTag,
                             onToggleAuthor = vm::toggleAuthor,
                             onTagModeChange = vm::setTagMode,
                             onSortModeChange = vm::setSortMode,
                             onClearFilters = vm::clearFilters,
+                            onRefreshShelf = vm::refreshShelf,
                             onOpenWork = { wid -> navController.navigate(Routes.workDetail(wid)) }
                         )
                     }
@@ -178,8 +182,12 @@ fun AsaseMobileApp(vm: MainViewModel = viewModel()) {
                             initialPassword = vm.getStoredPassword(),
                             stats = stats,
                             syncState = syncState,
+                            localShelfState = localShelfState,
                             onThemeChange = vm::setThemeMode,
                             onReaderStyleChange = vm::setReaderStyle,
+                            onShelfSourceChange = vm::setShelfSource,
+                            onLocalShelfPathChange = vm::setLocalShelfPath,
+                            onRefreshShelf = vm::refreshShelf,
                             onTestConnection = vm::testWebDavConnection,
                             onRestore = vm::restoreFromCloud,
                             onCancelRestore = vm::cancelRestore,

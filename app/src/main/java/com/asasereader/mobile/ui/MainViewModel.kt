@@ -12,6 +12,7 @@ import com.asasereader.mobile.data.model.ReadingHistoryEntry
 import com.asasereader.mobile.data.model.RestorePolicy
 import com.asasereader.mobile.data.model.ShelfFilterState
 import com.asasereader.mobile.data.model.ShelfSortMode
+import com.asasereader.mobile.data.model.ShelfSource
 import com.asasereader.mobile.data.model.ShelfStats
 import com.asasereader.mobile.data.model.TagFilterMode
 import com.asasereader.mobile.data.model.ThemeMode
@@ -36,6 +37,12 @@ data class SyncUiState(
     val isTesting: Boolean = false,
     val isRestoring: Boolean = false,
     val progress: RestoreProgress? = null,
+    val statusMessage: String? = null,
+    val isError: Boolean = false
+)
+
+data class LocalShelfUiState(
+    val isScanning: Boolean = false,
     val statusMessage: String? = null,
     val isError: Boolean = false
 )
@@ -83,6 +90,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _syncState = MutableStateFlow(SyncUiState())
     val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
 
+    private val _localShelfState = MutableStateFlow(LocalShelfUiState())
+    val localShelfState: StateFlow<LocalShelfUiState> = _localShelfState.asStateFlow()
+
     private var restoreJob: Job? = null
 
     fun getStoredPassword(): String = settingsStore.getWebDavPassword()
@@ -97,6 +107,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setRestorePolicy(policy: RestorePolicy) {
         viewModelScope.launch { settingsStore.setRestorePolicy(policy) }
+    }
+
+    fun setShelfSource(source: ShelfSource) {
+        viewModelScope.launch {
+            settingsStore.setShelfSource(source)
+            _localShelfState.value = LocalShelfUiState(isScanning = true)
+            val res = shelfRepo.setSourceAndReload(source, settings.value.localShelfPath)
+            _localShelfState.value = if (source == ShelfSource.LOCAL_FOLDER) {
+                if (res.ok) {
+                    LocalShelfUiState(
+                        statusMessage = "已加载本地书库：作品 ${res.workCount} 部，章节 ${res.chapterCount} 个",
+                        isError = false
+                    )
+                } else {
+                    LocalShelfUiState(statusMessage = res.error, isError = true)
+                }
+            } else {
+                LocalShelfUiState()
+            }
+        }
+    }
+
+    fun setLocalShelfPath(path: String) {
+        viewModelScope.launch {
+            val cleaned = path.trim()
+            settingsStore.setLocalShelfPath(cleaned)
+            settingsStore.setShelfSource(ShelfSource.LOCAL_FOLDER)
+            _localShelfState.value = LocalShelfUiState(isScanning = true)
+            val res = shelfRepo.setSourceAndReload(ShelfSource.LOCAL_FOLDER, cleaned)
+            _localShelfState.value = if (res.ok) {
+                LocalShelfUiState(
+                    statusMessage = "已加载本地书库：作品 ${res.workCount} 部，章节 ${res.chapterCount} 个",
+                    isError = false
+                )
+            } else {
+                LocalShelfUiState(statusMessage = res.error, isError = true)
+            }
+        }
+    }
+
+    fun refreshShelf() {
+        viewModelScope.launch {
+            val cur = settings.value
+            _localShelfState.value = LocalShelfUiState(isScanning = true)
+            val res = shelfRepo.setSourceAndReload(cur.shelfSource, cur.localShelfPath)
+            _localShelfState.value = if (res.ok) {
+                LocalShelfUiState(
+                    statusMessage = "已刷新书库：作品 ${res.workCount} 部，章节 ${res.chapterCount} 个",
+                    isError = false
+                )
+            } else {
+                LocalShelfUiState(statusMessage = res.error, isError = true)
+            }
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -167,14 +231,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rawUrl = url,
                     username = username,
                     password = password,
-                    targetShelfDir = shelfRepo.shelfDir,
+                    targetShelfDir = shelfRepo.internalShelfDir,
                     tmpDir = tmpDir,
                     policy = policy,
                     onProgress = { p ->
                         _syncState.value = _syncState.value.copy(progress = p)
                     }
                 )
-                shelfRepo.reload()
+                settingsStore.setShelfSource(ShelfSource.APP_WEBDAV)
+                shelfRepo.setSourceAndReload(ShelfSource.APP_WEBDAV, settings.value.localShelfPath)
                 val nowStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())
                 val summary = "已恢复 ${res.fileCount} 个文件（云端时间 ${res.createdAt}）"
                 settingsStore.recordSyncResult(nowStr, summary)

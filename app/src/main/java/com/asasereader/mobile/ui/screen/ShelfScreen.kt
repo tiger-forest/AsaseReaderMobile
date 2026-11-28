@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.asasereader.mobile.data.model.FacetCount
 import com.asasereader.mobile.data.model.ShelfFilterState
 import com.asasereader.mobile.data.model.ShelfSortMode
+import com.asasereader.mobile.data.model.ShelfSource
 import com.asasereader.mobile.data.model.TagFilterMode
 import com.asasereader.mobile.data.model.WorkItem
 import com.asasereader.mobile.ui.components.CoverImage
@@ -75,12 +77,15 @@ fun ShelfScreen(
     filterState: ShelfFilterState,
     tagPool: List<FacetCount>,
     authorPool: List<FacetCount>,
+    shelfSource: ShelfSource,
+    localShelfError: String?,
     onQueryChange: (String) -> Unit,
     onToggleTag: (String) -> Unit,
     onToggleAuthor: (String) -> Unit,
     onTagModeChange: (TagFilterMode) -> Unit,
     onSortModeChange: (ShelfSortMode) -> Unit,
     onClearFilters: () -> Unit,
+    onRefreshShelf: () -> Unit,
     onOpenWork: (String) -> Unit
 ) {
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -174,6 +179,12 @@ fun ShelfScreen(
                         }
                     }
                 }
+
+                if (shelfSource == ShelfSource.LOCAL_FOLDER) {
+                    IconButton(onClick = onRefreshShelf) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新本地书库")
+                    }
+                }
             }
 
             // 已选筛选条件 Chip 栏
@@ -237,10 +248,16 @@ fun ShelfScreen(
                                 Text("清除筛选条件")
                             }
                         } else {
+                            val hint = when {
+                                shelfSource == ShelfSource.LOCAL_FOLDER && !localShelfError.isNullOrBlank() -> localShelfError
+                                shelfSource == ShelfSource.LOCAL_FOLDER -> "请前往「设置」选择包含 library.json 的本地书库目录"
+                                else -> "请前往「设置」从云端恢复书库"
+                            }
                             Text(
-                                text = "请前往「设置」从云端恢复书库",
+                                text = hint,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 24.dp)
                             )
                         }
                     }

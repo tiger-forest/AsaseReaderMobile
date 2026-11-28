@@ -5,6 +5,7 @@ import com.asasereader.mobile.data.model.ChapterItem
 import com.asasereader.mobile.data.model.ChapterMetaDto
 import com.asasereader.mobile.data.model.LibraryJson
 import com.asasereader.mobile.data.model.ReaderImage
+import com.asasereader.mobile.data.model.ShelfSource
 import com.asasereader.mobile.data.model.ShelfStats
 import com.asasereader.mobile.data.model.VideoMedia
 import com.asasereader.mobile.data.model.WorkDto
@@ -20,13 +21,30 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
 
+data class ShelfReloadResult(
+    val ok: Boolean,
+    val workCount: Int = 0,
+    val chapterCount: Int = 0,
+    val error: String? = null
+)
+
 /**
  * 本地书架只读仓库：加载 library.json 与章节 meta.json，解析封面/图片/视频文件。
  */
 class ShelfRepository(private val filesRoot: File) {
 
-    val shelfDir: File
+    val internalShelfDir: File
         get() = File(filesRoot, "shelf")
+
+    private var currentSource: ShelfSource = ShelfSource.APP_WEBDAV
+    private var customLocalDir: File? = null
+
+    val shelfDir: File
+        get() = if (currentSource == ShelfSource.LOCAL_FOLDER) {
+            customLocalDir ?: internalShelfDir
+        } else {
+            internalShelfDir
+        }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -44,25 +62,69 @@ class ShelfRepository(private val filesRoot: File) {
     private val _stats = MutableStateFlow(ShelfStats())
     val stats: StateFlow<ShelfStats> = _stats.asStateFlow()
 
-    suspend fun reload() = withContext(Dispatchers.IO) {
+    suspend fun setSourceAndReload(source: ShelfSource, localPath: String): ShelfReloadResult {
+        currentSource = source
+        customLocalDir = localPath.trim().takeIf { it.isNotEmpty() }?.let { File(it) }
+        return reload()
+    }
+
+    suspend fun reload(): ShelfReloadResult = withContext(Dispatchers.IO) {
         metaCache.clear()
         chapterMap.clear()
 
-        val libFile = File(shelfDir, "library.json")
+        if (currentSource == ShelfSource.LOCAL_FOLDER) {
+            val dir = customLocalDir
+            if (dir == null) {
+                currentLib = LibraryJson()
+                _works.value = emptyList()
+                _stats.value = ShelfStats()
+                return@withContext ShelfReloadResult(ok = false, error = "未选择本地书库目录")
+            }
+            if (!dir.isDirectory) {
+                currentLib = LibraryJson()
+                _works.value = emptyList()
+                _stats.value = ShelfStats()
+                return@withContext ShelfReloadResult(
+                    ok = false,
+                    error = "本地书库目录不存在或无权限访问：${dir.absolutePath}"
+                )
+            }
+            val libFile = File(dir, "library.json")
+            if (!libFile.isFile) {
+                currentLib = LibraryJson()
+                _works.value = emptyList()
+                _stats.value = ShelfStats()
+                return@withContext ShelfReloadResult(
+                    ok = false,
+                    error = "所选目录中未找到 library.json，请选择与 PC 端 shelf_dir 一致的根目录"
+                )
+            }
+        }
+
+        val activeDir = shelfDir
+        val libFile = File(activeDir, "library.json")
         if (!libFile.isFile) {
             currentLib = LibraryJson()
             _works.value = emptyList()
             _stats.value = ShelfStats(
                 workCount = 0,
                 chapterCount = 0,
-                totalBytes = dirSize(shelfDir),
+                totalBytes = dirSize(internalShelfDir),
                 backupFolders = listBackupFolders()
             )
-            return@withContext
+            return@withContext ShelfReloadResult(ok = true, workCount = 0, chapterCount = 0)
         }
 
         val parsed = runCatching { LibraryParser.parse(libFile.readText(Charsets.UTF_8)) }
-            .getOrDefault(LibraryJson())
+            .getOrElse { err ->
+                currentLib = LibraryJson()
+                _works.value = emptyList()
+                _stats.value = ShelfStats()
+                return@withContext ShelfReloadResult(
+                    ok = false,
+                    error = "读取 library.json 失败：${err.message ?: "文件不可读"}"
+                )
+            }
         currentLib = parsed
         for (c in parsed.chapters) {
             if (c.id.isNotEmpty()) {
@@ -75,9 +137,10 @@ class ShelfRepository(private val filesRoot: File) {
         _stats.value = ShelfStats(
             workCount = items.size,
             chapterCount = parsed.chapters.size,
-            totalBytes = dirSize(shelfDir),
-            backupFolders = listBackupFolders()
+            totalBytes = if (currentSource == ShelfSource.APP_WEBDAV) dirSize(internalShelfDir) else 0L,
+            backupFolders = if (currentSource == ShelfSource.APP_WEBDAV) listBackupFolders() else emptyList()
         )
+        ShelfReloadResult(ok = true, workCount = items.size, chapterCount = parsed.chapters.size)
     }
 
     fun getWork(workId: String): WorkItem? = _works.value.firstOrNull { it.id == workId }

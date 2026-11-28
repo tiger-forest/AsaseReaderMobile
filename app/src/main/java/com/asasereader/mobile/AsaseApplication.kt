@@ -8,6 +8,7 @@ import com.asasereader.mobile.data.remote.WebDavClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class AsaseApplication : Application() {
@@ -30,7 +31,11 @@ class AsaseApplication : Application() {
         webDavClient = WebDavClient()
 
         appScope.launch {
-            shelfRepository.reload()
+            val initialSettings = settingsStore.settingsFlow.first()
+            shelfRepository.setSourceAndReload(
+                initialSettings.shelfSource,
+                initialSettings.localShelfPath
+            )
             historyStore.load()
         }
     }

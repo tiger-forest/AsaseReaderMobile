@@ -103,3 +103,8 @@ enum class RestorePolicy {
     CLEAR_AND_PULL,
     BACKUP_BEFORE_PULL
 }
+
+enum class ShelfSource {
+    APP_WEBDAV,
+    LOCAL_FOLDER
+}

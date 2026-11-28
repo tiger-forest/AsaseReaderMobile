@@ -11,6 +11,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.asasereader.mobile.data.model.ReaderStyle
 import com.asasereader.mobile.data.model.RestorePolicy
+import com.asasereader.mobile.data.model.ShelfSource
 import com.asasereader.mobile.data.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,6 +22,8 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val readerStyle: ReaderStyle = ReaderStyle.STANDARD,
     val restorePolicy: RestorePolicy = RestorePolicy.CLEAR_AND_PULL,
+    val shelfSource: ShelfSource = ShelfSource.APP_WEBDAV,
+    val localShelfPath: String = "",
     val webdavUrl: String = "",
     val webdavUsername: String = "",
     val lastSyncTime: String = "",
@@ -33,6 +36,8 @@ class SettingsStore(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val READER_STYLE = stringPreferencesKey("reader_style")
         val RESTORE_POLICY = stringPreferencesKey("restore_policy")
+        val SHELF_SOURCE = stringPreferencesKey("shelf_source")
+        val LOCAL_SHELF_PATH = stringPreferencesKey("local_shelf_path")
         val WEBDAV_URL = stringPreferencesKey("webdav_url")
         val WEBDAV_USER = stringPreferencesKey("webdav_user")
         val LAST_SYNC_TIME = stringPreferencesKey("last_sync_time")
@@ -65,6 +70,10 @@ class SettingsStore(private val context: Context) {
             restorePolicy = prefs[Keys.RESTORE_POLICY]?.let {
                 runCatching { RestorePolicy.valueOf(it) }.getOrNull()
             } ?: RestorePolicy.CLEAR_AND_PULL,
+            shelfSource = prefs[Keys.SHELF_SOURCE]?.let {
+                runCatching { ShelfSource.valueOf(it) }.getOrNull()
+            } ?: ShelfSource.APP_WEBDAV,
+            localShelfPath = prefs[Keys.LOCAL_SHELF_PATH].orEmpty(),
             webdavUrl = prefs[Keys.WEBDAV_URL].orEmpty(),
             webdavUsername = prefs[Keys.WEBDAV_USER].orEmpty(),
             lastSyncTime = prefs[Keys.LAST_SYNC_TIME].orEmpty(),
@@ -88,6 +97,14 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setRestorePolicy(policy: RestorePolicy) {
         context.dataStore.edit { it[Keys.RESTORE_POLICY] = policy.name }
+    }
+
+    suspend fun setShelfSource(source: ShelfSource) {
+        context.dataStore.edit { it[Keys.SHELF_SOURCE] = source.name }
+    }
+
+    suspend fun setLocalShelfPath(path: String) {
+        context.dataStore.edit { it[Keys.LOCAL_SHELF_PATH] = path.trim() }
     }
 
     suspend fun saveWebDavConfig(url: String, username: String, password: String) {

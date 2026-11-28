@@ -5,6 +5,7 @@ import com.asasereader.mobile.data.local.ShelfFilter
 import com.asasereader.mobile.data.local.ShelfRepository
 import com.asasereader.mobile.data.model.ShelfFilterState
 import com.asasereader.mobile.data.model.ShelfSortMode
+import com.asasereader.mobile.data.model.ShelfSource
 import com.asasereader.mobile.data.model.TagFilterMode
 import com.asasereader.mobile.data.model.WorkItem
 import kotlinx.coroutines.test.runTest
@@ -170,5 +171,52 @@ class LibraryAndFilterTest {
         assertNotNull(video)
         assertEquals("mp4", video?.format)
         assertNull(repo.getChapterVideo("c1"))
+    }
+
+    @Test
+    fun localFolderSourceStrictValidationAndSwitching() = runTest {
+        val root = tmpFolder.newFolder("app_files_switch")
+        val internalShelf = File(root, "shelf").apply { mkdirs() }
+        File(internalShelf, "library.json").writeText(
+            """{"version": 2, "chapters": [], "works": [{"id": "w_webdav", "name": "WebDAV作品", "chapters": []}]}"""
+        )
+
+        val externalEmpty = tmpFolder.newFolder("external_no_lib")
+        val externalValid = tmpFolder.newFolder("external_valid")
+        val extCh = File(externalValid, "chapters/c_ext/images").apply { mkdirs() }
+        File(extCh, "001.jpg").writeBytes(byteArrayOf(7, 7, 7))
+        File(externalValid, "chapters/c_ext/meta.json").writeText(
+            """{"source": "local", "title": "本地第1话", "images": [{"index": 1, "file": "images/001.jpg"}]}"""
+        )
+        File(externalValid, "library.json").writeText(
+            """
+            {
+              "version": 2,
+              "chapters": [{"id": "c_ext", "source": "local", "title": "本地第1话", "dir": "chapters/c_ext"}],
+              "works": [{"id": "w_local", "name": "本地大书库", "chapters": ["c_ext"]}]
+            }
+            """.trimIndent()
+        )
+
+        val repo = ShelfRepository(root)
+
+        // Missing library.json -> strictly fails and clears works
+        val badRes = repo.setSourceAndReload(ShelfSource.LOCAL_FOLDER, externalEmpty.absolutePath)
+        assertTrue(!badRes.ok)
+        assertNotNull(badRes.error)
+        assertTrue(repo.works.value.isEmpty())
+
+        // Valid external folder -> loads works and images directly
+        val okRes = repo.setSourceAndReload(ShelfSource.LOCAL_FOLDER, externalValid.absolutePath)
+        assertTrue(okRes.ok)
+        assertEquals(1, okRes.workCount)
+        assertEquals("w_local", repo.works.value.first().id)
+        assertEquals(1, repo.getChapterImages("c_ext").size)
+        assertEquals(0L, repo.stats.value.totalBytes)
+
+        // Switching back to APP_WEBDAV restores internal shelf
+        val webdavRes = repo.setSourceAndReload(ShelfSource.APP_WEBDAV, externalValid.absolutePath)
+        assertTrue(webdavRes.ok)
+        assertEquals("w_webdav", repo.works.value.first().id)
     }
 }
