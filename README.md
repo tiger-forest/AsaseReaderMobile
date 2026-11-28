@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="96" alt="浅濑阅读器 Android 端" />
+</p>
+
 # 浅濑阅读器 Android 端（AsaseReaderMobile）
 
 **浅濑阅读器（Asase Reader）的 Android 离线伴侣端。** 基于 Kotlin + Jetpack Compose（Material 3）构建，沿用桌面端的温润纸感配色与数据格式，通过 WebDAV 单向拉取电脑端备份，在手机上离线阅读漫画与视频章节。
